@@ -17,6 +17,7 @@ from app.services.reservoir_oper import ReservoirOperService
 from app.services.basin_survey import BasinSurveyService
 from app.services.emergency_drill import EmergencyDrillService
 from app.services.hydrology_archive import HydrologyArchiveService
+from app.services.archive_issuance import ArchiveIssuanceService
 from app.services.pollution_event import PollutionEventService
 from app.services.expend_budget import ExpendBudgetService
 from app.services.public_service import PublicServiceService
@@ -37,6 +38,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "basin_survey": BasinSurveyService(),
     "emergency_drill": EmergencyDrillService(),
     "hydrology_archive": HydrologyArchiveService(),
+    "archive_issuance": ArchiveIssuanceService(),
     "pollution_event": PollutionEventService(),
     "expend_budget": ExpendBudgetService(),
     "public_service": PublicServiceService(),

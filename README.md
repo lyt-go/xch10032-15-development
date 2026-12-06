@@ -11,7 +11,7 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/data/modules.ts              18个业务模块配置
+│   ├── src/data/modules.ts              19个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
@@ -65,6 +65,7 @@ npm run dev
 | 流域调查 | `basin_survey` | 调查报告 | 调查流域、调查内容、地貌特征 |
 | 应急演练 | `emergency_drill` | 演练记录 | 演练方案、参与单位、演练科目 |
 | 资料整编 | `hydrology_archive` | 整编档案 | 整编年度、整编项目、原始数据 |
+| 刊印签发 | `archive_issuance` | 刊印件 | 卷单号、测站名称、交付回执 |
 | 污染事件 | `pollution_event` | 事件档案 | 事件编号、发生河段、污染物 |
 | 经费预算 | `expend_budget` | 预算台账 | 预算项目、预算年度、预算金额 |
 | 公众服务 | `public_service` | 服务记录 | 服务内容、服务对象、服务方式 |
@@ -75,3 +76,4 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+- 刊印签发（`archive_issuance`）按卷单分件办理：签发交付生成刊印交付回执，退修保留原因可按卷单号查询，登记补页自动同步本卷待补页；水资源公报「开始编制」时按回执逐件核销进卷资料（`app/services/issuance_flow.py`），同一提交批次只采纳一个刊印件，没赶上该次采用的补页留在本卷待补页继续办理。

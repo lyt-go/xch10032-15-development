@@ -167,8 +167,18 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  let remark: string | undefined
+  if (meta.remarkActions?.includes(action)) {
+    const input = window.prompt(`请填写${action}原因（随${meta.entity}记录保存，可按卷单号查询）`)
+    if (input === null) return
+    remark = input.trim()
+    if (!remark) {
+      errorMessage.value = `${action}需要填写原因`
+      return
+    }
+  }
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, remark)
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {

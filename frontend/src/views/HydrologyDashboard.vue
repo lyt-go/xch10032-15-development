@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h2>跨模块数据链路仪表板</h2>
-        <p class="page-desc">展示六组核心业务链路的数据聚合视图，实时掌握全流域水文情势。</p>
+        <p class="page-desc">展示七组核心业务链路的数据聚合视图，实时掌握全流域水文情势。</p>
       </div>
       <span v-if="chain" class="refresh-time">数据更新时间 {{ chain?.summary ? '已就绪' : '加载中...' }}</span>
     </header>
@@ -234,6 +234,78 @@
       </div>
     </div>
 
+    <!-- 刊印签发链路 -->
+    <div v-if="activeTab === 'issuance' && status === 'ready'">
+      <div class="stat-row">
+        <article class="stat-card" v-for="m in issuanceMetrics" :key="m.label">
+          <span class="stat-label">{{ m.label }}</span>
+          <strong class="stat-value">{{ m.value }}</strong>
+        </article>
+      </div>
+      <h3 class="section-title">卷单分件签发与本卷待补页</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th>卷单号</th><th>流域</th><th>件数</th><th>分件状态</th><th>待补页（可继续办理）</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="v in issuanceVolumes" :key="v.卷单号">
+              <td><strong>{{ v.卷单号 }}</strong></td>
+              <td>{{ v.所在流域 }}</td>
+              <td>{{ v.件数 }}</td>
+              <td>
+                <span v-for="st in v.statusList" :key="st.status" class="mini-badge"
+                  :class="{ danger: st.status === '退修', ok: st.status === '已采用', warn: st.status === '待签发' }">{{ st.status }}×{{ st.count }}</span>
+                <span v-if="!v.statusList.length" class="text-muted">--</span>
+              </td>
+              <td>
+                <div v-for="p in v.待补页" :key="p.id" class="cell-line">
+                  {{ p.测站名称 }}·{{ p.表件名称 }}
+                  <span class="mini-badge warn">{{ p.status }}</span>
+                </div>
+                <span v-if="!v.待补页.length" class="text-muted">无待补页</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="section-title">公报核销进度（按刊印交付回执逐件核销）</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th>公报</th><th>状态</th><th>已采用回执</th><th>补件待办</th><th>待回执请求</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="b in issuanceBulletins" :key="b.id">
+              <td><strong>{{ b.公报年份 }}年{{ b.公报范围 }}</strong></td>
+              <td><span class="badge ok">{{ b.status }}</span></td>
+              <td>
+                <div v-for="r in b.采用回执" :key="r.刊印件id" class="cell-line">
+                  {{ r.测站名称 }} <span class="mini-badge ok">{{ r.交付回执 }}</span>
+                </div>
+                <span v-if="!b.采用回执.length" class="text-muted">--</span>
+              </td>
+              <td>
+                <div v-for="t in b.补件待办" :key="t.刊印件id" class="cell-line">
+                  {{ t.测站名称 }} <span class="mini-badge danger">{{ t.退修原因 }}</span>
+                </div>
+                <span v-if="!b.补件待办.length" class="text-muted">--</span>
+              </td>
+              <td>
+                <div v-for="q in b.核销请求" :key="q.测站名称 + q.提交批次" class="cell-line">
+                  {{ q.测站名称 }} <span class="mini-badge warn">待回执</span>
+                </div>
+                <span v-if="!b.核销请求.length" class="text-muted">--</span>
+              </td>
+            </tr>
+            <tr v-if="!issuanceBulletins.length">
+              <td colspan="5" class="text-muted">尚无公报发起核销，开始编制后在此对照进度</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- 管理链路 -->
     <div v-if="activeTab === 'management' && status === 'ready'">
       <div class="stat-row">
@@ -281,6 +353,7 @@ const tabs: { id: string; name: string; icon: string; badge?: string }[] = [
   { id: 'sediment', name: '泥沙链路', icon: '⛏' },
   { id: 'reservoir', name: '水库链路', icon: '🏗' },
   { id: 'groundwater', name: '地下水链路', icon: '💧' },
+  { id: 'issuance', name: '刊印签发', icon: '🖨' },
   { id: 'management', name: '管理链路', icon: '📋' },
 ]
 
@@ -353,6 +426,29 @@ const groundwaterMetrics = computed(() => {
   ]
 })
 
+// ---- 刊印签发链路 ----
+const issuanceData = ref<any>(null)
+const issuanceVolumes = computed(() =>
+  (issuanceData.value?.volumes || []).map((v: any) => ({
+    ...v,
+    statusList: Object.entries(v.by_status || {})
+      .filter(([, count]) => Number(count) > 0)
+      .map(([status, count]) => ({ status, count: Number(count) })),
+  })),
+)
+const issuanceBulletins = computed(() => issuanceData.value?.bulletins || [])
+const issuanceMetrics = computed(() => {
+  const s = issuanceData.value?.summary || {}
+  return [
+    { label: '卷单数', value: s['卷单数'] ?? 0 },
+    { label: '刊印件总数', value: s['刊印件总数'] ?? 0 },
+    { label: '已签发待采用', value: s['已签发待采用'] ?? 0 },
+    { label: '已采用', value: s['已采用'] ?? 0 },
+    { label: '退修', value: s['退修'] ?? 0 },
+    { label: '待补页', value: s['待补页'] ?? 0 },
+  ]
+})
+
 // ---- 管理链路 ----
 const managementData = ref<any>(null)
 const managementModules = computed(() => {
@@ -394,19 +490,21 @@ const endpoints: Record<string, string> = {
   sediment: '/api/cross/sediment',
   reservoir: '/api/cross/reservoir',
   groundwater: '/api/cross/groundwater',
+  issuance: '/api/cross/issuance',
   management: '/api/cross/management',
 }
 
 async function loadData() {
   status.value = 'loading'
   try {
-    const [hydrology, waterQuality, sediment, reservoir, groundwater, management] =
+    const [hydrology, waterQuality, sediment, reservoir, groundwater, issuance, management] =
       await Promise.all([
         request(endpoints.hydrology).then(r => r.json()),
         request(endpoints.water_quality).then(r => r.json()),
         request(endpoints.sediment).then(r => r.json()),
         request(endpoints.reservoir).then(r => r.json()),
         request(endpoints.groundwater).then(r => r.json()),
+        request(endpoints.issuance).then(r => r.json()),
         request(endpoints.management).then(r => r.json()),
       ])
     hydrologyData.value = hydrology
@@ -414,6 +512,7 @@ async function loadData() {
     sedimentData.value = sediment
     reservoirData.value = reservoir
     groundwaterData.value = groundwater
+    issuanceData.value = issuance
     managementData.value = management
     status.value = 'ready'
   } catch {

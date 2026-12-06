@@ -260,18 +260,19 @@ def groundwater_chain() -> dict[str, Any]:
     }
 
 
-# ===== 6. 管理链路: instrument_calib, emergency_drill, hydrology_archive, public_service =====
+# ===== 6. 管理链路: instrument_calib, emergency_drill, hydrology_archive, archive_issuance, public_service =====
 @router.get("/management")
 def management_chain() -> dict[str, Any]:
     """管理链路聚合：仪器校准、应急演练、资料整编和公众服务的综合概览。"""
     calibs = _rows("instrument_calib")
     drills = _rows("emergency_drill")
     archives = _rows("hydrology_archive")
+    issuances = _rows("archive_issuance")
     services = _rows("public_service")
 
     return {
         "chain": "管理链路",
-        "path": "仪器校准 + 应急演练 + 资料整编 + 公众服务",
+        "path": "仪器校准 + 应急演练 + 资料整编 + 刊印签发 + 公众服务",
         "modules": [
             {
                 "module": "instrument_calib",
@@ -319,6 +320,21 @@ def management_chain() -> dict[str, Any]:
                 "items": [{"id": a["id"], "整编项目": a.get("整编项目"), "整编年度": a.get("整编年度"), "status": a["status"]} for a in archives],
             },
             {
+                "module": "archive_issuance",
+                "name": "刊印签发",
+                "entity": "刊印件",
+                "total": len(issuances),
+                "by_status": {
+                    "待签发": sum(1 for p in issuances if p.get("status") == "待签发"),
+                    "已签发": sum(1 for p in issuances if p.get("status") == "已签发"),
+                    "已刊印": sum(1 for p in issuances if p.get("status") == "已刊印"),
+                    "退修": sum(1 for p in issuances if p.get("status") == "退修"),
+                    "已采用": sum(1 for p in issuances if p.get("status") == "已采用"),
+                },
+                "abnormal": sum(1 for p in issuances if p.get("abnormal")),
+                "items": [{"id": p["id"], "卷单号": p.get("卷单号"), "测站名称": p.get("测站名称"), "status": p["status"]} for p in issuances],
+            },
+            {
                 "module": "public_service",
                 "name": "公众服务",
                 "entity": "服务记录",
@@ -341,8 +357,79 @@ def management_chain() -> dict[str, Any]:
             "已完成演练": sum(1 for d in drills if d.get("status") == "已完成"),
             "整编总数": len(archives),
             "已刊印档案": sum(1 for a in archives if a.get("status") == "已刊印"),
+            "刊印件总数": len(issuances),
+            "已采用刊印件": sum(1 for p in issuances if p.get("status") == "已采用"),
             "服务总数": len(services),
             "已办结服务": sum(1 for s in services if s.get("status") == "已办结"),
+        },
+    }
+
+
+# ===== 7. 刊印签发链路: archive_issuance → water_resource =====
+@router.get("/issuance")
+def issuance_chain() -> dict[str, Any]:
+    """刊印签发链路聚合：卷单分件签发、本卷待补页与公报核销进度对照。"""
+    pieces = _rows("archive_issuance")
+    bulletins = _rows("water_resource")
+
+    volumes: dict[str, list[dict[str, Any]]] = {}
+    for piece in pieces:
+        volumes.setdefault(str(piece.get("卷单号") or "未立卷"), []).append(piece)
+
+    volume_items: list[dict[str, Any]] = []
+    for volume_no, members in sorted(volumes.items()):
+        waiting_pages = [
+            p for p in members if p.get("件别") == "补页" and p.get("status") != "已采用"
+        ]
+        volume_items.append({
+            "卷单号": volume_no,
+            "所在流域": members[0].get("所在流域", ""),
+            "件数": len(members),
+            "by_status": {
+                status: sum(1 for p in members if p.get("status") == status)
+                for status in ["待签发", "已签发", "已刊印", "退修", "已采用"]
+            },
+            "待补页": [
+                {f: p.get(f) for f in ["id", "测站名称", "表件名称", "提交批次", "status", "交付回执"]}
+                for p in waiting_pages
+            ],
+            "pieces": [
+                {f: p.get(f) for f in ["id", "测站名称", "表件名称", "件别", "提交批次", "status", "交付回执", "退修原因"]}
+                for p in members
+            ],
+        })
+
+    bulletin_items: list[dict[str, Any]] = []
+    for bulletin in bulletins:
+        adopted = bulletin.get("采用回执", [])
+        todos = bulletin.get("补件待办", [])
+        requests = bulletin.get("核销请求", [])
+        if not (adopted or todos or requests):
+            continue
+        bulletin_items.append({
+            "id": bulletin["id"],
+            "公报年份": bulletin.get("公报年份"),
+            "公报范围": bulletin.get("公报范围"),
+            "status": bulletin.get("status"),
+            "采用回执": adopted,
+            "补件待办": todos,
+            "核销请求": requests,
+        })
+
+    return {
+        "chain": "刊印签发链路",
+        "path": "资料整编 → 卷单分件签发 → 刊印交付回执 → 水资源公报逐件核销采用",
+        "volumes": volume_items,
+        "bulletins": bulletin_items,
+        "summary": {
+            "卷单数": len(volume_items),
+            "刊印件总数": len(pieces),
+            "已签发待采用": sum(1 for p in pieces if p.get("status") in ("已签发", "已刊印")),
+            "已采用": sum(1 for p in pieces if p.get("status") == "已采用"),
+            "退修": sum(1 for p in pieces if p.get("status") == "退修"),
+            "待补页": sum(
+                1 for p in pieces if p.get("件别") == "补页" and p.get("status") != "已采用"
+            ),
         },
     }
 
@@ -366,6 +453,7 @@ def cross_overview() -> dict[str, Any]:
     surveys = _rows("basin_survey")
     drills = _rows("emergency_drill")
     archives = _rows("hydrology_archive")
+    issuances = _rows("archive_issuance")
     events = _rows("pollution_event")
     budgets = _rows("expend_budget")
     services = _rows("public_service")
@@ -432,6 +520,17 @@ def cross_overview() -> dict[str, Any]:
                 },
             },
             {
+                "id": "issuance",
+                "name": "刊印签发链路",
+                "path": "资料整编 → 卷单分件签发 → 交付回执 → 公报逐件核销",
+                "endpoint": "/api/cross/issuance",
+                "key_metrics": {
+                    "刊印件总数": len(issuances),
+                    "已采用": sum(1 for p in issuances if p.get("status") == "已采用"),
+                    "待补页": sum(1 for p in issuances if p.get("件别") == "补页" and p.get("status") != "已采用"),
+                },
+            },
+            {
                 "id": "management",
                 "name": "管理链路",
                 "path": "仪器校准 + 应急演练 + 资料整编 + 公众服务",
@@ -448,7 +547,7 @@ def cross_overview() -> dict[str, Any]:
             len(stations), len(water_levels), len(flow_rates), len(rainfalls),
             len(water_qualities), len(sediments), len(warnings), len(telegrams),
             len(calibs), len(groundwaters), len(resources), len(reservoirs),
-            len(surveys), len(drills), len(archives), len(events), len(budgets), len(services),
+            len(surveys), len(drills), len(archives), len(issuances), len(events), len(budgets), len(services),
         ]),
-        "total_modules": 18,
+        "total_modules": len(SERVICES),
     }
